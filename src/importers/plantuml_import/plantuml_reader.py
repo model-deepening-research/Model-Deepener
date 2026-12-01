@@ -5,7 +5,7 @@ import struct
 import zlib
 from typing import List, Optional, Tuple
 
-from src.importers.class_diagram import (ATTRIBUTE_WITHOUT_TYPE, EXACTLY_ONE, MANY, NOT_UNDERSTOOD, ClassDiagram,
+from src.importers.class_diagram import (ATTRIBUTE_WITHOUT_TYPE, EXACTLY_ONE, INTERFACE_SKIPPED, MANY, NOT_UNDERSTOOD, ClassDiagram,
                                             RawRelation, UmlAttribute, UmlClass, UmlEnum, UmlMultiplicity, UmlOperation,
                                             UmlParameter, ZERO_TO_MANY, to_identifier)
 
@@ -31,6 +31,8 @@ PNG_COMPRESSED_FLAG = 1
 
 # Recognizes a class line, for example: abstract class Person <<entity>> {
 CLASS_PATTERN = re.compile(r'^(abstract\s+class|abstract|class)\s+(\w+)\s*(<<[^>]*>>)?\s*(\{)?\s*(\})?$')
+# Recognizes an interface line, for example: interface Payable {
+INTERFACE_PATTERN = re.compile(r'^interface\s+(\w+)\s*(<<[^>]*>>)?\s*(\{)?\s*(\})?$')
 # Recognizes an enum line, for example: enum Color {
 ENUM_PATTERN = re.compile(r'^enum\s+(\w+)\s*(<<[^>]*>>)?\s*(\{)?\s*(\})?$')
 # Recognizes an operation, for example: int add(int a, int b) or add(a : int) : int
@@ -94,6 +96,7 @@ class PlantUmlReader:
         self._diagram = ClassDiagram(self.get_model_name(path))
         self._current_class: Optional[UmlClass] = None
         self._current_enum: Optional[UmlEnum] = None
+        self._in_interface = False
 
     @staticmethod
     def get_model_name(path: str) -> str:
@@ -117,6 +120,10 @@ class PlantUmlReader:
             if line.lower().startswith(END_KEYWORD):
                 break
             if line == "" or line.startswith(COMMENT_START) or line.startswith(KEYWORD_START):
+                continue
+            if self._in_interface:
+                # The body of an interface is skipped, because interfaces are not imported.
+                self._in_interface = line != BODY_END
                 continue
             if self._current_class is not None or self._current_enum is not None:
                 self._read_body_line(line)
@@ -279,6 +286,8 @@ class PlantUmlReader:
         """
         if self._read_class_line(line):
             return
+        if self._read_interface_line(line):
+            return
         if self._read_enum_line(line):
             return
         if self._read_relation_line(line):
@@ -305,6 +314,22 @@ class PlantUmlReader:
         uml_class.set_abstract(keyword.startswith(ABSTRACT_KEYWORD))
         if opens_body is not None and closes_body is None:
             self._current_class = uml_class
+        return True
+
+    def _read_interface_line(self, line: str) -> bool:
+        """Recognize an interface, written interface Payable or interface Payable {.
+
+        Interfaces are not imported: the name is remembered so that relations and attribute types
+        referring to it can be skipped, and the body is skipped. Return True if the line was an interface.
+        """
+        match = INTERFACE_PATTERN.match(line)
+        if match is None:
+            return False
+        name, _stereotype, opens_body, closes_body = match.groups()
+        self._diagram.add_interface(name)
+        self._diagram.add_adaptation(INTERFACE_SKIPPED, name, f"Interface '{name}' skipped.")
+        if opens_body is not None and closes_body is None:
+            self._in_interface = True
         return True
 
     def _read_enum_line(self, line: str) -> bool:

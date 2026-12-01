@@ -100,7 +100,8 @@ class EcoreImporterTests(unittest.TestCase):
         model, report = self._import('''
         <eClassifiers xsi:type="ecore:EClass" name="Parent"/>
         <eClassifiers xsi:type="ecore:EClass" name="Other"/>
-        <eClassifiers xsi:type="ecore:EClass" name="Child" interface="true" eSuperTypes="#//Parent #//Other">
+        <eClassifiers xsi:type="ecore:EClass" name="Contract" interface="true"/>
+        <eClassifiers xsi:type="ecore:EClass" name="Child" abstract="true" eSuperTypes="#//Parent #//Other #//Contract">
           <eStructuralFeatures xsi:type="ecore:EAttribute" name="text" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
           <eStructuralFeatures xsi:type="ecore:EAttribute" name="color" eType="#//Color"/>
           <eStructuralFeatures xsi:type="ecore:EAttribute" name="custom" eType="#//Custom"/>
@@ -119,7 +120,9 @@ class EcoreImporterTests(unittest.TestCase):
         self.assertEqual({a.name: a.get_attr_type() for a in child.get_regular_attributes()},
                          {'text': 'String', 'color': 'Color', 'custom': 'String'})
         kinds = {a.get_problem_type() for a in report.get_adaptations()}
-        self.assertTrue({'Interface', 'EDataType', 'Operation skipped', 'Duplicate classifier name'} <= kinds)
+        self.assertNotIn('Contract', objects)
+        self.assertTrue({'Interface skipped', 'Interface relationship skipped', 'EDataType', 'Operation skipped',
+                         'Duplicate classifier name'} <= kinds)
         out = os.path.join(self.directory.name, 'out.xml')
         model.export_xml(out, project_name='Root::sample')
         parents = [e.get('new') for e in ET.parse(out).getroot().findall('Model/changeParent') if e.get('class') == 'Root::sample::Child']
@@ -239,7 +242,7 @@ class EcoreImporterTests(unittest.TestCase):
           </eClassifiers>''')
         attrs = {a.name: a.get_attr_type() for a in model.get_objects()[0].get_regular_attributes()}
         self.assertEqual(attrs, {'local': 'Float', 'external': 'Integer', 'externalUnqualified': 'Boolean'})
-        self.assertEqual(sum(a.get_problem_type() == 'Datatype mapped to primitive' for a in report.get_adaptations()), 3)
+        self.assertEqual(sum(a.get_problem_type() == 'Datatype mapped to predefined' for a in report.get_adaptations()), 3)
 
     def test_unspecified_multiplicity_is_zero_to_many_without_invalid_warning(self) -> None:
         """Interpret upperBound -2 as unspecified and use zero to many."""

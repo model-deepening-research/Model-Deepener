@@ -4,7 +4,8 @@ from typing import Optional
 from urllib.parse import unquote
 import xml.etree.ElementTree as ET
 
-from src.importers.class_diagram import (ATTRIBUTE_MULTIPLICITY, ClassDiagram, UmlAssociation, UmlAttribute, UmlEnum,
+from src.importers.class_diagram import (ATTRIBUTE_MULTIPLICITY, INTERFACE_RELATIONSHIP, INTERFACE_SKIPPED,
+                                         INTERFACE_TYPE, ClassDiagram, UmlAssociation, UmlAttribute, UmlEnum,
                                          UmlMultiplicity, EXACTLY_ONE, ZERO_TO_ONE, ZERO_TO_MANY, lower_first)
 from src.importers.class_diagram_normalizer import ClassDiagramNormalizer
 
@@ -26,7 +27,7 @@ PATHMAP_PRIMITIVES = {
     'edouble': 'Float', 'edoubleobject': 'Float', 'efloat': 'Float', 'efloatobject': 'Float',
     'ebigdecimal': 'Float', 'edate': 'Date',
 }
-CLASS_KINDS = {'Class', 'Interface', 'AssociationClass'}
+CLASS_KINDS = {'Class', 'AssociationClass'}
 
 
 def local_tag(element: ET.Element) -> str:
@@ -66,6 +67,7 @@ class XmiReader:
         self._ids: dict[str, ET.Element] = {}
         self._class_names: dict[str, str] = {}
         self._enum_names: dict[str, str] = {}
+        self._interface_names: dict[str, str] = {}
         self._used_names: set[str] = set()
         self._classes: list[ET.Element] = []
         self._associations: list[ET.Element] = []
@@ -90,7 +92,7 @@ class XmiReader:
                                 self._local_uuids.add(detail.get('value'))
                 self._read_package(element, '')
         if not self._classes:
-            self._diagram.add_adaptation('No classes', '', 'No UML classes or interfaces found; no model was imported.')
+            self._diagram.add_adaptation('No classes', '', 'No UML classes found; no model was imported.')
             return self._diagram
         for association in self._associations:
             self._association_ends.update(self._member_ids(association))
@@ -136,13 +138,17 @@ class XmiReader:
                 unique = self._unique_name(name, path)
                 self._class_names[identifier] = unique
                 obj = self._diagram.get_or_create_class(unique)
-                obj.set_abstract(element.get('isAbstract') == 'true' or element_kind == 'Interface')
-                if element_kind == 'Interface':
-                    self._diagram.add_adaptation('Interface', unique, f"Interface '{unique}' imported as an abstract class.")
+                obj.set_abstract(element.get('isAbstract') == 'true')
                 self._classes.append(element)
                 if element_kind == 'AssociationClass':
                     self._associations.append(element)
                 self._read_package(element, path + '/' + name)
+            elif element_kind == 'Interface':
+                # Interfaces are not imported; their realizations are ignored, and generalizations,
+                # associations and attribute types that refer to them are handled where they occur.
+                self._interface_names[identifier] = name
+                self._diagram.add_adaptation(INTERFACE_SKIPPED, name,
+                                             f"Interface '{name}' and its realizations skipped.")
             elif element_kind == 'Enumeration':
                 name = name or f'Enum{len(self._enum_names) + 1}'
                 unique = self._unique_name(name, path)
@@ -204,6 +210,10 @@ class XmiReader:
         if type_name.lower() in primitives:
             return primitives[type_name.lower()]
         identifier = xmi_id(target) if target is not None else ''
+        if identifier in self._interface_names:
+            self._diagram.add_adaptation(INTERFACE_TYPE, owner,
+                                         f"Attribute '{owner}.{name}': interface type '{type_name}' replaced by String.")
+            return 'String'
         if identifier in self._enum_names:
             return self._enum_names[identifier]
         if identifier in self._class_names:
@@ -235,6 +245,11 @@ class XmiReader:
                 if not parent_ref:
                     parent_ref = next((xmi_ref(c) for c in child if local_tag(c) == 'general'), '')
                 target = self._resolve_element(parent_ref)
+                if target is not None and xmi_id(target) in self._interface_names:
+                    self._diagram.add_adaptation(
+                        INTERFACE_RELATIONSHIP, owner,
+                        f"Generalization of '{owner}' to interface '{self._interface_names[xmi_id(target)]}' skipped.")
+                    continue
                 parent = self._class_names.get(xmi_id(target)) if target is not None else None
                 if parent:
                     obj.add_parent(parent)
@@ -322,6 +337,12 @@ class XmiReader:
         for end in ends:
             target = self._resolve_element(self._type_reference(end))
             identifier = xmi_id(target) if target is not None else ''
+            if identifier in self._interface_names:
+                name = element.get('name', '')
+                self._diagram.add_adaptation(
+                    INTERFACE_RELATIONSHIP, self._interface_names[identifier],
+                    f"Association '{name}' with interface '{self._interface_names[identifier]}' skipped.")
+                return
             if identifier not in self._class_names:
                 if target is None:
                     unresolved.append(end)

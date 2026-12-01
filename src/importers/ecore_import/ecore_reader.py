@@ -5,7 +5,7 @@ from typing import Optional
 from urllib.parse import unquote
 import xml.etree.ElementTree as ET
 
-from src.importers.class_diagram import ATTRIBUTE_MULTIPLICITY, ClassDiagram, UmlAssociation, UmlAttribute, UmlEnum, UmlMultiplicity, EXACTLY_ONE, ZERO_TO_ONE, ZERO_TO_MANY, lower_first
+from src.importers.class_diagram import ATTRIBUTE_MULTIPLICITY, INTERFACE_RELATIONSHIP, INTERFACE_SKIPPED, INTERFACE_TYPE, ClassDiagram, UmlAssociation, UmlAttribute, UmlEnum, UmlMultiplicity, EXACTLY_ONE, ZERO_TO_ONE, ZERO_TO_MANY, lower_first
 from src.importers.class_diagram_normalizer import ClassDiagramNormalizer
 
 XSI_TYPE = '{http://www.w3.org/2001/XMLSchema-instance}type'
@@ -76,6 +76,16 @@ class EcoreReader:
                     continue
                 path = f'{prefix}/{original}'
                 name = original
+                if kind == 'EClass' and element.get('interface') == 'true':
+                    # Interfaces are not imported, neither their features nor the supertype
+                    # relationships, references and attribute types that refer to them.
+                    self._classifiers[f'#/{root_index}{path}'] = ('Interface', original)
+                    if element.get(XMI_ID):
+                        self._classifiers['#' + element.get(XMI_ID)] = ('Interface', original)
+                    self._diagram.add_interface(original)
+                    self._diagram.add_adaptation(INTERFACE_SKIPPED, original,
+                                                 f"Interface '{package_path}/{original}' skipped.")
+                    continue
                 if kind in ('EClass', 'EEnum'):
                     suffix = 1
                     while name in self._used_names:
@@ -91,9 +101,7 @@ class EcoreReader:
                     self._classifiers['#' + identifier] = (kind, name)
                 if kind == 'EClass':
                     obj = self._diagram.get_or_create_class(name)
-                    obj.set_abstract(element.get('abstract') == 'true' or element.get('interface') == 'true')
-                    if element.get('interface') == 'true':
-                        self._diagram.add_adaptation('Interface', name, f"Interface '{name}' imported as an abstract class.")
+                    obj.set_abstract(element.get('abstract') == 'true')
                     self._elements.append((element, name, path, root_index))
                 elif kind == 'EEnum':
                     enum = UmlEnum(name)
@@ -147,6 +155,10 @@ class EcoreReader:
         if (ECORE_URI in ref or XMLTYPE_URI in ref) and last.lower() in PRIMITIVES:
             return PRIMITIVES[last.lower()]
         resolved = self._resolve(ref, root_index)
+        if resolved and resolved[0] == 'Interface':
+            self._diagram.add_adaptation(INTERFACE_TYPE, owner,
+                                         f"Attribute '{owner}.{name}': interface type '{resolved[1]}' replaced by String.")
+            return 'String'
         if resolved and resolved[0] == 'EDataType':
             last = resolved[1]
         declared_datatype = ((resolved and resolved[0] == 'EDataType') or 'ecore:EDataType ' in ref
@@ -156,7 +168,7 @@ class EcoreReader:
                 declared_datatype = True
         if declared_datatype and last.lower() in PRIMITIVES:
             mapped = PRIMITIVES[last.lower()]
-            self._diagram.add_adaptation('Datatype mapped to primitive', owner,
+            self._diagram.add_adaptation('Datatype mapped to predefined', owner,
                                          f"Attribute '{owner}.{name}': datatype '{ref}' mapped to {mapped}.")
             return mapped
         if resolved and resolved[0] in ('EClass', 'EEnum'):
@@ -176,7 +188,10 @@ class EcoreReader:
                 parents.append(child.get('eClassifier') or child.get('href') or '')
         for parent in parents:
             resolved = self._resolve(parent, root_index)
-            if resolved and resolved[0] == 'EClass':
+            if resolved and resolved[0] == 'Interface':
+                self._diagram.add_adaptation(INTERFACE_RELATIONSHIP, name,
+                                             f"Supertype '{resolved[1]}' of '{name}' is an interface and skipped.")
+            elif resolved and resolved[0] == 'EClass':
                 obj.add_parent(resolved[1])
             else:
                 self._fallback(obj.get_name(), 'unresolvedParent', parent)
@@ -266,6 +281,11 @@ class EcoreReader:
             opposite = self._ref_paths.get(key) if key else None
             if not opposite_path:
                 opposite = incoming.get(ref.path)
+            if target and target[0] == 'Interface':
+                self._diagram.add_adaptation(INTERFACE_RELATIONSHIP, ref.owner,
+                                             f"Reference '{ref.owner}.{name}' to interface '{target[1]}' skipped.")
+                done.add(ref.path)
+                continue
             if not target or target[0] != 'EClass':
                 self._fallback(ref.owner, name, type_ref)
                 done.add(ref.path)

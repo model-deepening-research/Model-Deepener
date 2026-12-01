@@ -133,14 +133,18 @@ class ImportReport:
     DATA_TYPE_PROBLEM = "Data type mismatch"
     PROBLEM_LIST_HEADER = ["Problem type", "Object", "Slot", "Class.Attribute", "Raw value", "Expected type"]
 
-    # Adaptations that indicate lost types, unresolved references, invalid structure,
+    # Adaptations that indicate lost or substituted types, unresolved references, invalid structure,
     # or a constraint that could not be imported. Other hints remain in the report.
+    # A missing type counts as serious, because the attribute receives the substitute type String,
+    # exactly as for an unknown type. A specified attribute multiplicity other than 1..1 or 0..1 counts
+    # as serious, because such an attribute is imported with the multiplicity 1..1. An attribute typed
+    # by an interface counts as serious, because interfaces are not imported and the type becomes String.
     SERIOUS_ADAPTATION_TYPES = frozenset({
         "DataType", "Unresolved type", "Unknown type", "Missing type", "Attribute without type",
         "Unresolved reference",
         "Unresolved generalization", "Unresolved association end", "Unresolved association type",
         "Invalid association", "Invalid multiplicity", "Composition whole end", "Constraint not exported",
-        "Attribute multiplicity", "Array multiplicity",
+        "Attribute multiplicity", "Array multiplicity", "Interface type",
     })
 
     MAX_GROUPS = 10
@@ -178,6 +182,9 @@ class ImportReport:
     @classmethod
     def is_serious_adaptation(cls, adaptation: ImportAdaptation) -> bool:
         """Return whether an adaptation is classified as serious."""
+        # An EDataType is only serious where an attribute actually receives String ("replaced by
+        # String"); the hint on the declaration itself ("represented as String when used") is
+        # informational, so a declared but unused data type does not mark the model as adapted.
         return (adaptation.get_problem_type() in cls.SERIOUS_ADAPTATION_TYPES
                 or (adaptation.get_problem_type() == "EDataType"
                     and "replaced by String" in adaptation.get_description()))

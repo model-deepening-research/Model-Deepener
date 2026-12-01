@@ -1,7 +1,7 @@
 """Rewrites a PlantUML diagram so that it only uses concepts the XModeler format knows."""
 from typing import Dict, List, Optional, Tuple
 
-from src.importers.class_diagram import (ASSOCIATION_CLASS, ATTRIBUTE_MULTIPLICITY,
+from src.importers.class_diagram import (ASSOCIATION_CLASS, ATTRIBUTE_MULTIPLICITY, INTERFACE_RELATIONSHIP,
                                             COMPOSITION_WHOLE_END, CONSTRAINT_NOT_EXPORTED,
                                             EXACTLY_ONE, INVALID_MULTIPLICITY, MISSING_MULTIPLICITY, N_ARY_ASSOCIATION,
                                             ClassDiagram, RawRelation, UmlAssociation, UmlAttribute,
@@ -32,6 +32,7 @@ class PlantUmlNormalizer(ClassDiagramNormalizer):
         self._association_relations: List[Tuple[int, RawRelation]] = []
         self._enum_relations: List[Tuple[int, RawRelation]] = []
         self._association_of_position: Dict[int, UmlAssociation] = {}
+        self._skipped_positions: set[int] = set()
         for name in diagram.get_diamonds():
             self._diamond_legs[name] = []
         self._sort_relations()
@@ -39,6 +40,8 @@ class PlantUmlNormalizer(ClassDiagramNormalizer):
     def _sort_relations(self) -> None:
         """Sort the relation lines into diamond legs, generalizations, enum relations and associations."""
         for position, relation in enumerate(self._diagram.get_relations()):
+            if self._skip_interface_relation(position, relation):
+                continue
             if relation.get_left() in self._diamond_legs:
                 self._diamond_legs[relation.get_left()].append(relation)
             elif relation.get_right() in self._diamond_legs:
@@ -49,6 +52,26 @@ class PlantUmlNormalizer(ClassDiagramNormalizer):
                 self._enum_relations.append((position, relation))
             else:
                 self._association_relations.append((position, relation))
+
+    def _skip_interface_relation(self, position: int, relation: RawRelation) -> bool:
+        """Skip a realization, written A ..|> B, and every relation to or from a declared interface.
+
+        Interfaces are not imported, so these relations are reported and leave no trace in the model.
+        Return True if the relation is skipped.
+        """
+        arrow = relation.get_arrow()
+        is_realization = relation.is_generalization() and "." in arrow
+        interfaces = [name for name in (relation.get_left(), relation.get_right()) if self._diagram.has_interface(name)]
+        if not is_realization and not interfaces:
+            return False
+        self._skipped_positions.add(position)
+        text = f"{relation.get_left()} {arrow} {relation.get_right()}"
+        if is_realization:
+            description = f"Realization '{text}' skipped."
+        else:
+            description = f"Relation '{text}' with interface '{interfaces[0]}' skipped."
+        self._add_hint(position, INTERFACE_RELATIONSHIP, interfaces[0] if interfaces else relation.get_right(), description)
+        return True
 
     def normalize(self) -> None:
         """Apply prerequisite rules before dependent conversions, then complete bounds and roles."""
@@ -71,11 +94,13 @@ class PlantUmlNormalizer(ClassDiagramNormalizer):
         In A -- B without a line class B, the class B is created here and becomes an addMetaClass
         element in the XML. The classes are created in the order of the lines that use them.
         """
-        for relation in self._diagram.get_relations():
+        for position, relation in enumerate(self._diagram.get_relations()):
+            if position in self._skipped_positions:
+                continue
             if relation.get_left() not in self._diamond_legs and relation.get_right() not in self._diamond_legs:
                 self._create_classes_of_relation(relation)
         for middle, end_a, end_b in self._diagram.get_association_classes():
-            if not self._diagram.has_note(middle):
+            if not self._diagram.has_note(middle) and not self._involves_interface(middle, end_a, end_b):
                 self._diagram.get_or_create_class(middle)
                 self._diagram.get_or_create_class(end_a)
                 self._diagram.get_or_create_class(end_b)
@@ -231,8 +256,17 @@ class PlantUmlNormalizer(ClassDiagramNormalizer):
         C "mA" -- "1" B. The line (A, B) .. N1 with a note N1 is no association class.
         """
         for index, (middle, end_a, end_b) in enumerate(self._diagram.get_association_classes()):
-            if not self._diagram.has_note(middle):
-                self._resolve_one_association_class(middle, end_a, end_b, self._association_class_position(index))
+            if self._diagram.has_note(middle):
+                continue
+            if self._involves_interface(middle, end_a, end_b):
+                self._add_hint(self._association_class_position(index), INTERFACE_RELATIONSHIP, middle,
+                               f"Association class ({end_a}, {end_b}) .. {middle} with an interface skipped.")
+                continue
+            self._resolve_one_association_class(middle, end_a, end_b, self._association_class_position(index))
+
+    def _involves_interface(self, *names: str) -> bool:
+        """Return True if one of the names is a declared interface."""
+        return any(self._diagram.has_interface(name) for name in names)
 
     def _resolve_one_association_class(self, middle: str, end_a: str, end_b: str, position: int) -> None:
         """Replace the association A-B by two associations over the class in the middle.

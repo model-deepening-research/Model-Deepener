@@ -97,7 +97,7 @@ class PlantUmlImporterTests(unittest.TestCase):
                  for a in obj.get_regular_attributes()}
         self.assertEqual(attrs["stamp"].attr_type_str, "Root::Auxiliary::Date")
         self.assertEqual(attrs["text"].attr_type_str, "Root::XCore::String")
-        conflicts = [a for a in report.get_adaptations() if a.get_problem_type() == "Primitive type name conflict"]
+        conflicts = [a for a in report.get_adaptations() if a.get_problem_type() == "Predefined type name conflict"]
         self.assertEqual({a.get_object_name() for a in conflicts}, {"Date", "String"})
         self.assertTrue(all("takes precedence" in a.get_description() for a in conflicts))
         _, unused_report = self._import("class Boolean")

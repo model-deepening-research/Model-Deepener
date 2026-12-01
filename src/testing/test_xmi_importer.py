@@ -47,12 +47,14 @@ class XmiImporterTests(unittest.TestCase):
         <packagedElement xsi:type="uml:UseCase" xmi:id="u" name="Ignored"/>''')
         objects = {o.name: o for o in model.get_objects()}
         child = objects['Child']
-        self.assertEqual([p.name for p in child.get_parents()], ['Parent', 'Contract'])
-        self.assertTrue(objects['Contract'].is_abstract())
+        self.assertEqual([p.name for p in child.get_parents()], ['Parent'])
+        self.assertNotIn('Contract', objects)
         self.assertEqual({a.name: a.get_attr_type() for a in child.get_regular_attributes()},
                          {'number': 'Integer', 'color': 'Color', 'other': 'String', 'missing': 'String'})
         kinds = {a.get_problem_type() for a in report.get_adaptations()}
-        self.assertTrue({'Interface', 'DataType', 'Unresolved type', 'Operation skipped'} <= kinds)
+        self.assertTrue({'Interface skipped', 'Interface relationship skipped', 'DataType', 'Unresolved type',
+                         'Operation skipped'} <= kinds)
+        self.assertNotIn('Unresolved generalization', kinds)
 
     def test_association_members_composition_and_navigation(self) -> None:
         """Read both owned and class-owned ends with roles and composition bounds."""

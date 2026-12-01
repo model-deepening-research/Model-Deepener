@@ -22,7 +22,7 @@ class AdaptationFlagTests(unittest.TestCase):
                    "Invalid association", "Invalid multiplicity", "Composition whole end", "Constraint not exported",
                    "Attribute without type", "Missing type", "Attribute multiplicity", "Array multiplicity"]
         informational = ["Operation skipped", "Operations skipped", "Interface", "Folder",
-                         "Datatype mapped to primitive"]
+                         "Datatype mapped to predefined"]
         for kind in serious + informational:
             with self.subTest(kind=kind):
                 report = ImportReport()

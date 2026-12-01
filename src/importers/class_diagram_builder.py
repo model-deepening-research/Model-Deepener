@@ -9,7 +9,7 @@ from src.basemlm.multiplicity import Multiplicity
 from src.basemlm.basemlm_model import BaseMlmModel
 from src.importers.model_names import normalized_name, unique_name, make_inherited_names_unique
 from src.importers.import_report import ImportReport
-from src.importers.class_diagram import ClassDiagram, UmlMultiplicity, UNKNOWN_TYPE
+from src.importers.class_diagram import ClassDiagram, UmlMultiplicity, INTERFACE_TYPE, UNKNOWN_TYPE
 
 
 PRIMITIVE_TYPES = {
@@ -83,9 +83,9 @@ class ClassDiagramBuilder:
             classes[item.get_name()] = obj
             model.add_mlm_object(obj)
             if item.get_name().lower() in PRIMITIVE_TYPES:
-                diagram.add_adaptation("Primitive type name conflict", item.get_name(),
-                                       f"Class '{item.get_name()}' has the name of a primitive type; "
-                                       "the primitive type takes precedence for attributes.")
+                diagram.add_adaptation("Predefined type name conflict", item.get_name(),
+                                       f"Class '{item.get_name()}' has the name of a predefined type; "
+                                       "the predefined type takes precedence for attributes.")
         for item in diagram.get_enums():
             name = unique_name(normalized_name(item.get_name()), used_names)
             enum = BaseMlmEnumType(name)
@@ -100,9 +100,9 @@ class ClassDiagramBuilder:
             enums[item.get_name()] = enum
             model.add_enum(enum)
             if item.get_name().lower() in PRIMITIVE_TYPES:
-                diagram.add_adaptation("Primitive type name conflict", item.get_name(),
-                                       f"Enumeration '{item.get_name()}' has the name of a primitive type; "
-                                       "the primitive type takes precedence for attributes.")
+                diagram.add_adaptation("Predefined type name conflict", item.get_name(),
+                                       f"Enumeration '{item.get_name()}' has the name of a predefined type; "
+                                       "the predefined type takes precedence for attributes.")
         model.set_instances_of_mlm_objects()
         return classes, enums
 
@@ -122,12 +122,14 @@ class ClassDiagramBuilder:
             for attribute in item.get_attributes():
                 name = unique_name(normalized_name(attribute.get_name(), attribute=True), used_names)
                 type_path, spec = self._resolve_attribute_type(
-                    model, diagram, package, item.get_name(), attribute.get_type_name(), classes, enums)
+                    model, diagram, package, item.get_name(), attribute.get_type_name(), classes, enums,
+                    attribute.get_name())
                 attr = BaseMlmAttribute(name, type_path, 0, spec,
                                         multiplicity=self._attribute_multiplicity(attribute.get_multiplicity()))
                 attr._import_source_name = attribute.get_name()
                 if (attribute.get_type_name().lower() not in PRIMITIVE_TYPES
-                        and attribute.get_type_name() not in enums and attribute.get_type_name() not in classes):
+                        and attribute.get_type_name() not in enums and attribute.get_type_name() not in classes
+                        and not diagram.has_interface(attribute.get_type_name())):
                     attr.add_import_note(f"Unknown type '{attribute.get_type_name()}' replaced by String.", True, "type")
                 if name != attribute.get_name():
                     attr.add_import_note(f"{attribute.get_name()} \u2192 {name}")
@@ -147,7 +149,7 @@ class ClassDiagramBuilder:
     @staticmethod
     def _resolve_attribute_type(model: BaseMlmModel, diagram: ClassDiagram, package: str,
                                 owner_name: str, type_name: str, classes: dict[str, BaseMlmObject],
-                                enums: dict[str, BaseMlmEnumType]) -> tuple[str, TypeSpec]:
+                                enums: dict[str, BaseMlmEnumType], attribute_name: str = "") -> tuple[str, TypeSpec]:
         """Resolve a primitive, enum or class type, using String for unknown types."""
         type_path = PRIMITIVE_TYPES.get(type_name.lower())
         if type_path:
@@ -157,6 +159,10 @@ class ClassDiagramBuilder:
         if type_name in classes:
             return f"{package}::{classes[type_name].get_name()}", classes[type_name]
         type_path = PRIMITIVE_TYPES["string"]
+        if diagram.has_interface(type_name):
+            diagram.add_adaptation(INTERFACE_TYPE, owner_name,
+                                   f"Attribute '{owner_name}.{attribute_name}': interface type '{type_name}' replaced by String.")
+            return type_path, model.parse_attribute_type(type_path)
         diagram.add_adaptation(UNKNOWN_TYPE, owner_name, f"Unknown type '{type_name}' replaced by String.")
         return type_path, model.parse_attribute_type(type_path)
 

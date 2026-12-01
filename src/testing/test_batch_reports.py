@@ -31,7 +31,7 @@ class BatchReportsTests(unittest.TestCase):
         report.add_adaptation(ImportAdaptation("EDataType", "B", "Replaced"))
         report.add_adaptation(ImportAdaptation("Composition whole end", "C", "Changed"))
         self.assertEqual(batch_problem_summary([("one.xmi", report)]),
-                         ["Composition multiplicity corrected: 1 model", "Data type replaced by String: 1 model"])
+                         ["Composition whole end allows more than one whole: 1 model", "Data type replaced by String: 1 model"])
 
     def test_operation_hints_are_hidden_without_changing_the_report(self):
         """Check operation hints are hidden without changing the report."""

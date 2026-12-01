@@ -7,6 +7,9 @@ from src.importers.import_report import ImportAdaptation
 INVALID_MULTIPLICITY = "Invalid multiplicity"
 ATTRIBUTE_WITHOUT_TYPE = "Attribute without type"
 ATTRIBUTE_MULTIPLICITY = "Attribute multiplicity"
+INTERFACE_SKIPPED = "Interface skipped"
+INTERFACE_RELATIONSHIP = "Interface relationship skipped"
+INTERFACE_TYPE = "Interface type"
 UNKNOWN_TYPE = "Unknown type"
 MISSING_MULTIPLICITY = "Missing multiplicity"
 COMPOSITION_WHOLE_END = "Composition whole end"
@@ -381,6 +384,7 @@ class ClassDiagram:
         self._association_classes: List[Tuple[str, str, str]] = []
         self._diamonds: List[str] = []
         self._notes: Dict[str, str] = {}
+        self._interfaces: List[str] = []
         self._adaptations: List[ImportAdaptation] = []
 
     def get_name(self) -> str:
@@ -452,6 +456,19 @@ class ClassDiagram:
     def add_diamond(self, name: str) -> None:
         """Add the name of an n-ary diamond, so the reader, normalizer and writer can share the diagram through its public interface."""
         self._diamonds.append(name)
+
+    def add_interface(self, name: str) -> None:
+        """Remember the name of an interface, which is not imported, so references to it can be skipped."""
+        if name not in self._interfaces:
+            self._interfaces.append(name)
+
+    def has_interface(self, name: str) -> bool:
+        """Return True if an interface with this name was declared."""
+        return name in self._interfaces
+
+    def get_interfaces(self) -> List[str]:
+        """Return the names of the declared interfaces in the order of their declaration."""
+        return list(self._interfaces)
 
     def has_note(self, alias: str) -> bool:
         """Return True if there is a note with this alias, so the reader, normalizer and writer can share the diagram through its public interface."""
