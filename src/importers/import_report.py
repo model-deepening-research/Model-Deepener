@@ -136,7 +136,8 @@ class ImportReport:
     # Adaptations that indicate lost types, unresolved references, invalid structure,
     # or a constraint that could not be imported. Other hints remain in the report.
     SERIOUS_ADAPTATION_TYPES = frozenset({
-        "DataType", "Unresolved type", "Unknown type", "Unresolved reference",
+        "DataType", "Unresolved type", "Unknown type", "Missing type", "Attribute without type",
+        "Unresolved reference",
         "Unresolved generalization", "Unresolved association end", "Unresolved association type",
         "Invalid association", "Invalid multiplicity", "Composition whole end", "Constraint not exported",
     })
@@ -177,9 +178,8 @@ class ImportReport:
     def is_serious_adaptation(cls, adaptation: ImportAdaptation) -> bool:
         """Return whether an adaptation is classified as serious."""
         return (adaptation.get_problem_type() in cls.SERIOUS_ADAPTATION_TYPES
-                or (adaptation.get_problem_type() == "EDataType" and (
-                    "represented as String" in adaptation.get_description()
-                    or "replaced by String" in adaptation.get_description())))
+                or (adaptation.get_problem_type() == "EDataType"
+                    and "replaced by String" in adaptation.get_description()))
 
     def has_adaptations(self) -> bool:
         """Return True if the import changed something."""

@@ -13,7 +13,7 @@ PROBLEM_DESCRIPTIONS = {
     "Unresolved type": "Unknown type replaced by String",
     "Missing type": "Missing type replaced by String",
     "Attribute without type": "Missing type replaced by String",
-    "Composition whole end": "Composition multiplicity corrected",
+    "Composition whole end": "Composition whole end allows more than one whole",
     "Invalid multiplicity": "Invalid multiplicity corrected",
     "Missing multiplicity": "Missing multiplicity supplied",
     "Array multiplicity": "Array multiplicity adapted",
@@ -36,7 +36,7 @@ PROBLEM_DESCRIPTIONS = {
     "Unnamed attribute": "Unnamed attribute skipped",
     "Unnamed feature": "Unnamed feature skipped",
     "Duplicate classifier name": "Duplicate classifier renamed",
-    "Primitive type name conflict": "Name conflicting with primitive type changed",
+    "Predefined type name conflict": "Name conflicts with a predefined type",
     "Attribute already represented by association": "Duplicate association attribute omitted",
 }
 
