@@ -5,7 +5,7 @@ from typing import Optional
 from urllib.parse import unquote
 import xml.etree.ElementTree as ET
 
-from src.importers.class_diagram import ClassDiagram, UmlAssociation, UmlAttribute, UmlEnum, UmlMultiplicity, EXACTLY_ONE, ZERO_TO_MANY, lower_first
+from src.importers.class_diagram import ATTRIBUTE_MULTIPLICITY, ClassDiagram, UmlAssociation, UmlAttribute, UmlEnum, UmlMultiplicity, EXACTLY_ONE, ZERO_TO_ONE, ZERO_TO_MANY, lower_first
 from src.importers.class_diagram_normalizer import ClassDiagramNormalizer
 
 XSI_TYPE = '{http://www.w3.org/2001/XMLSchema-instance}type'
@@ -191,13 +191,36 @@ class EcoreReader:
                     continue
                 kind = self._kind(feature)
                 if kind == 'EAttribute':
-                    obj.add_attribute(UmlAttribute(feature_name, self._attribute_type(feature, name, feature_name, root_index), EXACTLY_ONE))
+                    type_name = self._attribute_type(feature, name, feature_name, root_index)
+                    obj.add_attribute(UmlAttribute(feature_name, type_name,
+                                                   self._attribute_multiplicity(feature, name, feature_name)))
                 elif kind == 'EReference':
                     ref = Reference(name, f'#/{root_index}{path}/{feature_name}', feature, root_index)
                     self._references.append(ref)
                     self._ref_paths[ref.path] = ref
                     if feature.get(XMI_ID):
                         self._ref_paths['#' + feature.get(XMI_ID)] = ref
+
+    def _attribute_multiplicity(self, feature: ET.Element, owner: str, name: str) -> UmlMultiplicity:
+        """Return 1..1 or 0..1 for an attribute; any other bounds are reported and become 1..1.
+
+        A missing bound takes its Ecore default (lower 0, upper 1), so an attribute without bounds
+        is 0..1; -1 and -2 (unbounded, unspecified) are written as *.
+        """
+        lower = feature.get('lowerBound')
+        upper = feature.get('upperBound')
+        lower = '0' if lower is None else lower.strip()
+        upper = '1' if upper is None else upper.strip()
+        if upper in ('-1', '-2'):
+            upper = '*'
+        if lower == '1' and upper == '1':
+            return EXACTLY_ONE
+        if lower == '0' and upper == '1':
+            return ZERO_TO_ONE
+        text = lower if lower == upper else f'{lower}..{upper}'
+        self._diagram.add_adaptation(ATTRIBUTE_MULTIPLICITY, owner,
+                                     f"Attribute '{owner}.{name}' has multiplicity '{text}'; set to 1..1.")
+        return EXACTLY_ONE
 
     def _fallback(self, owner: str, name: str, reference: str) -> None:
         """Keep an unresolved reference as a String attribute and report it."""

@@ -1,0 +1,319 @@
+--- a/src/importers/class_diagram.py
++++ b/src/importers/class_diagram.py
+@@ -6,6 +6,7 @@
+ 
+ INVALID_MULTIPLICITY = "Invalid multiplicity"
+ ATTRIBUTE_WITHOUT_TYPE = "Attribute without type"
++ATTRIBUTE_MULTIPLICITY = "Attribute multiplicity"
+ UNKNOWN_TYPE = "Unknown type"
+ MISSING_MULTIPLICITY = "Missing multiplicity"
+ COMPOSITION_WHOLE_END = "Composition whole end"
+@@ -63,6 +64,7 @@
+ 
+ 
+ EXACTLY_ONE = UmlMultiplicity(1, 1)
++ZERO_TO_ONE = UmlMultiplicity(0, 1)
+ ZERO_TO_MANY = UmlMultiplicity(0, MANY)
+ 
+ 
+--- a/src/importers/class_diagram_builder.py
++++ b/src/importers/class_diagram_builder.py
+@@ -9,7 +9,7 @@
+ from src.basemlm.basemlm_model import BaseMlmModel
+ from src.importers.model_names import normalized_name, unique_name, make_inherited_names_unique
+ from src.importers.import_report import ImportReport
+-from src.importers.class_diagram import ClassDiagram, UNKNOWN_TYPE
++from src.importers.class_diagram import ClassDiagram, UmlMultiplicity, UNKNOWN_TYPE
+ 
+ 
+ PRIMITIVE_TYPES = {
+@@ -124,7 +124,7 @@
+                 type_path, spec = self._resolve_attribute_type(
+                     model, diagram, package, item.get_name(), attribute.get_type_name(), classes, enums)
+                 attr = BaseMlmAttribute(name, type_path, 0, spec,
+-                                        multiplicity=Multiplicity(1, 1))
++                                        multiplicity=self._attribute_multiplicity(attribute.get_multiplicity()))
+                 attr._import_source_name = attribute.get_name()
+                 if (attribute.get_type_name().lower() not in PRIMITIVE_TYPES
+                         and attribute.get_type_name() not in enums and attribute.get_type_name() not in classes):
+@@ -135,6 +135,16 @@
+                 owner.add_attr(attr)
+ 
+     @staticmethod
++    def _attribute_multiplicity(multiplicity: UmlMultiplicity) -> Multiplicity:
++        """Keep an optional attribute (0..1); every other attribute gets 1..1.
++
++        The readers report each specified multiplicity that is neither 1..1 nor 0..1.
++        """
++        if multiplicity.get_lower() == 0 and multiplicity.get_upper() == 1:
++            return Multiplicity(0, 1)
++        return Multiplicity(1, 1)
++
++    @staticmethod
+     def _resolve_attribute_type(model: BaseMlmModel, diagram: ClassDiagram, package: str,
+                                 owner_name: str, type_name: str, classes: dict[str, BaseMlmObject],
+                                 enums: dict[str, BaseMlmEnumType]) -> tuple[str, TypeSpec]:
+--- a/src/importers/import_report.py
++++ b/src/importers/import_report.py
+@@ -136,12 +136,14 @@
+     # Adaptations that indicate lost or substituted types, unresolved references, invalid structure,
+     # or a constraint that could not be imported. Other hints remain in the report.
+     # A missing type counts as serious, because the attribute receives the substitute type String,
+-    # exactly as for an unknown type.
++    # exactly as for an unknown type. A specified attribute multiplicity other than 1..1 or 0..1 counts
++    # as serious, because such an attribute is imported with the multiplicity 1..1.
+     SERIOUS_ADAPTATION_TYPES = frozenset({
+         "DataType", "Unresolved type", "Unknown type", "Missing type", "Attribute without type",
+         "Unresolved reference",
+         "Unresolved generalization", "Unresolved association end", "Unresolved association type",
+         "Invalid association", "Invalid multiplicity", "Composition whole end", "Constraint not exported",
++        "Attribute multiplicity", "Array multiplicity",
+     })
+ 
+     MAX_GROUPS = 10
+--- a/src/gui/batch_reports.py
++++ b/src/gui/batch_reports.py
+@@ -16,7 +16,8 @@
+     "Composition whole end": "Composition whole end allows more than one whole",
+     "Invalid multiplicity": "Invalid multiplicity corrected",
+     "Missing multiplicity": "Missing multiplicity supplied",
+-    "Array multiplicity": "Array multiplicity adapted",
++    "Array multiplicity": "Attribute multiplicity set to 1..1",
++    "Attribute multiplicity": "Attribute multiplicity set to 1..1",
+     "Interface": "Interface imported as abstract class",
+     "Operation skipped": "Operations skipped",
+     "Operations skipped": "Operations skipped",
+--- a/src/importers/xmi_import/xmi_reader.py
++++ b/src/importers/xmi_import/xmi_reader.py
+@@ -4,8 +4,8 @@
+ from urllib.parse import unquote
+ import xml.etree.ElementTree as ET
+ 
+-from src.importers.class_diagram import (ClassDiagram, UmlAssociation, UmlAttribute, UmlEnum,
+-                                         UmlMultiplicity, EXACTLY_ONE, ZERO_TO_MANY, lower_first)
++from src.importers.class_diagram import (ATTRIBUTE_MULTIPLICITY, ClassDiagram, UmlAssociation, UmlAttribute, UmlEnum,
++                                         UmlMultiplicity, EXACTLY_ONE, ZERO_TO_ONE, ZERO_TO_MANY, lower_first)
+ from src.importers.class_diagram_normalizer import ClassDiagramNormalizer
+ 
+ XSI_TYPE = '{http://www.w3.org/2001/XMLSchema-instance}type'
+@@ -250,7 +250,36 @@
+                 if not name:
+                     self._diagram.add_adaptation('Unnamed attribute', owner, f"Unnamed attribute in '{owner}' skipped.")
+                     continue
+-                obj.add_attribute(UmlAttribute(name, self._attribute_type(child, owner, name), EXACTLY_ONE))
++                type_name = self._attribute_type(child, owner, name)
++                obj.add_attribute(UmlAttribute(name, type_name, self._attribute_multiplicity(child, owner, name)))
++
++    def _attribute_multiplicity(self, element: ET.Element, owner: str, name: str) -> UmlMultiplicity:
++        """Return 1..1 or 0..1 for an attribute; any other specified multiplicity is reported and becomes 1..1.
++
++        Without lowerValue and upperValue, UML defines 1..1. A lowerValue or upperValue without a
++        value attribute holds the default value 0 of its literal.
++        """
++        lower = element.get('lower')
++        upper = element.get('upper')
++        for child in element:
++            if local_tag(child) == 'lowerValue':
++                lower = child.get('value', '0')
++            elif local_tag(child) == 'upperValue':
++                upper = child.get('value', '0')
++        if lower is None and upper is None:
++            return EXACTLY_ONE
++        lower = '1' if lower is None else lower.strip()
++        upper = '1' if upper is None else upper.strip()
++        if upper == '-1':
++            upper = '*'
++        if lower == '1' and upper == '1':
++            return EXACTLY_ONE
++        if lower == '0' and upper == '1':
++            return ZERO_TO_ONE
++        text = lower if lower == upper else f'{lower}..{upper}'
++        self._diagram.add_adaptation(ATTRIBUTE_MULTIPLICITY, owner,
++                                     f"Attribute '{owner}.{name}' has multiplicity '{text}'; set to 1..1.")
++        return EXACTLY_ONE
+ 
+     def _bounds(self, end: ET.Element, label: str) -> UmlMultiplicity:
+         """Read an association end's bounds; absent bounds mean zero to many."""
+--- a/src/importers/ecore_import/ecore_reader.py
++++ b/src/importers/ecore_import/ecore_reader.py
+@@ -5,7 +5,7 @@
+ from urllib.parse import unquote
+ import xml.etree.ElementTree as ET
+ 
+-from src.importers.class_diagram import ClassDiagram, UmlAssociation, UmlAttribute, UmlEnum, UmlMultiplicity, EXACTLY_ONE, ZERO_TO_MANY, lower_first
++from src.importers.class_diagram import ATTRIBUTE_MULTIPLICITY, ClassDiagram, UmlAssociation, UmlAttribute, UmlEnum, UmlMultiplicity, EXACTLY_ONE, ZERO_TO_ONE, ZERO_TO_MANY, lower_first
+ from src.importers.class_diagram_normalizer import ClassDiagramNormalizer
+ 
+ XSI_TYPE = '{http://www.w3.org/2001/XMLSchema-instance}type'
+@@ -191,7 +191,9 @@
+                     continue
+                 kind = self._kind(feature)
+                 if kind == 'EAttribute':
+-                    obj.add_attribute(UmlAttribute(feature_name, self._attribute_type(feature, name, feature_name, root_index), EXACTLY_ONE))
++                    type_name = self._attribute_type(feature, name, feature_name, root_index)
++                    obj.add_attribute(UmlAttribute(feature_name, type_name,
++                                                   self._attribute_multiplicity(feature, name, feature_name)))
+                 elif kind == 'EReference':
+                     ref = Reference(name, f'#/{root_index}{path}/{feature_name}', feature, root_index)
+                     self._references.append(ref)
+@@ -199,6 +201,27 @@
+                     if feature.get(XMI_ID):
+                         self._ref_paths['#' + feature.get(XMI_ID)] = ref
+ 
++    def _attribute_multiplicity(self, feature: ET.Element, owner: str, name: str) -> UmlMultiplicity:
++        """Return 1..1 or 0..1 for an attribute; any other bounds are reported and become 1..1.
++
++        A missing bound takes its Ecore default (lower 0, upper 1), so an attribute without bounds
++        is 0..1; -1 and -2 (unbounded, unspecified) are written as *.
++        """
++        lower = feature.get('lowerBound')
++        upper = feature.get('upperBound')
++        lower = '0' if lower is None else lower.strip()
++        upper = '1' if upper is None else upper.strip()
++        if upper in ('-1', '-2'):
++            upper = '*'
++        if lower == '1' and upper == '1':
++            return EXACTLY_ONE
++        if lower == '0' and upper == '1':
++            return ZERO_TO_ONE
++        text = lower if lower == upper else f'{lower}..{upper}'
++        self._diagram.add_adaptation(ATTRIBUTE_MULTIPLICITY, owner,
++                                     f"Attribute '{owner}.{name}' has multiplicity '{text}'; set to 1..1.")
++        return EXACTLY_ONE
++
+     def _fallback(self, owner: str, name: str, reference: str) -> None:
+         """Keep an unresolved reference as a String attribute and report it."""
+         self._diagram.get_class(owner).add_attribute(UmlAttribute(name, 'String', EXACTLY_ONE))
+--- a/src/importers/plantuml_import/plantuml_normalizer.py
++++ b/src/importers/plantuml_import/plantuml_normalizer.py
+@@ -1,7 +1,7 @@
+ """Rewrites a PlantUML diagram so that it only uses concepts the XModeler format knows."""
+ from typing import Dict, List, Optional, Tuple
+ 
+-from src.importers.class_diagram import (ASSOCIATION_CLASS,
++from src.importers.class_diagram import (ASSOCIATION_CLASS, ATTRIBUTE_MULTIPLICITY,
+                                             COMPOSITION_WHOLE_END, CONSTRAINT_NOT_EXPORTED,
+                                             EXACTLY_ONE, INVALID_MULTIPLICITY, MISSING_MULTIPLICITY, N_ARY_ASSOCIATION,
+                                             ClassDiagram, RawRelation, UmlAssociation, UmlAttribute,
+@@ -324,6 +324,12 @@
+         multiplicity = self._read_multiplicity(multiplicity_text, position)
+         if multiplicity is None:
+             multiplicity = EXACTLY_ONE
++        bounds = (multiplicity.get_lower(), multiplicity.get_upper())
++        if bounds not in ((1, 1), (0, 1)):
++            self._add_hint(position, ATTRIBUTE_MULTIPLICITY, owner.get_name(),
++                           f"Attribute '{owner.get_name()}.{lower_first(name)}' has multiplicity "
++                           f"'{multiplicity.get_text()}'; set to 1..1.")
++            multiplicity = EXACTLY_ONE
+         owner.add_attribute(UmlAttribute(lower_first(name), enum_name, multiplicity))
+ 
+     def _resolve_n_ary_associations(self) -> None:
+--- a/src/testing/test_is_adapted.py
++++ b/src/testing/test_is_adapted.py
+@@ -7,6 +7,8 @@
+ 
+ from src.basemlm.basemlm_model import BaseMlmModel
+ from src.importers.plantuml_import.plantuml_importer import PlantUmlImporter
++from src.importers.ecore_import.ecore_importer import EcoreImporter
++from src.importers.xmi_import.xmi_importer import XmiImporter
+ from src.object_database.storage import FileStorage
+ from src.importers.import_report import ImportAdaptation, ImportReport, StructureProblem, UNKNOWN_PARENT
+ 
+@@ -18,7 +20,7 @@
+         serious = ["DataType", "Unresolved type", "Unknown type", "Unresolved reference",
+                    "Unresolved generalization", "Unresolved association end", "Unresolved association type",
+                    "Invalid association", "Invalid multiplicity", "Composition whole end", "Constraint not exported",
+-                   "Attribute without type", "Missing type"]
++                   "Attribute without type", "Missing type", "Attribute multiplicity", "Array multiplicity"]
+         informational = ["Operation skipped", "Operations skipped", "Interface", "Folder",
+                          "Datatype mapped to primitive"]
+         for kind in serious + informational:
+@@ -75,5 +77,88 @@
+         self.assertTrue(model.get_is_adapted())
+ 
+ 
++class AttributeMultiplicityFlagTests(unittest.TestCase):
++    """0..1 is kept; any other specified attribute multiplicity becomes 1..1 and marks the model as adapted."""
++
++    def _import(self, importer, file_name: str, text: str):
++        with tempfile.TemporaryDirectory() as directory:
++            path = Path(directory, file_name)
++            path.write_text(text, encoding='utf-8')
++            return importer.import_file(str(path))
++
++    @staticmethod
++    def _kinds(report) -> list:
++        return [adaptation.get_problem_type() for adaptation in report.get_adaptations()]
++
++    @staticmethod
++    def _bounds(model, class_name: str, attribute_name: str) -> tuple:
++        owner = next(obj for obj in model.get_objects() if obj.get_name() == class_name)
++        attribute = next(attr for attr in owner.get_regular_attributes() if attr.get_name() == attribute_name)
++        return attribute.multiplicity.get_lower_bound(), attribute.multiplicity.get_upper_bound()
++
++    def test_plantuml_array_and_enum_relation(self) -> None:
++        model, report = self._import(PlantUmlImporter(), 'array.txt',
++                                     '@startuml\nclass A {\ntags : String[]\n}\n@enduml\n')
++        self.assertTrue(model.get_is_adapted())
++        model, report = self._import(PlantUmlImporter(), 'enum.txt',
++                                     '@startuml\nenum Color {\nRED\n}\nclass Car\n'
++                                     'Car --> "0..*" Color : paint\n@enduml\n')
++        self.assertIn('Attribute multiplicity', self._kinds(report))
++        self.assertTrue(model.get_is_adapted())
++        self.assertEqual(self._bounds(model, 'Car', 'paint'), (1, 1))
++        model, report = self._import(PlantUmlImporter(), 'enum_optional.txt',
++                                     '@startuml\nenum Color {\nRED\n}\nclass Car\n'
++                                     'Car --> "0..1" Color : paint\n@enduml\n')
++        self.assertFalse(model.get_is_adapted())
++        self.assertEqual(self._bounds(model, 'Car', 'paint'), (0, 1))
++        model, report = self._import(PlantUmlImporter(), 'enum_one.txt',
++                                     '@startuml\nenum Color {\nRED\n}\nclass Car\n'
++                                     'Car --> "1" Color : paint\n@enduml\n')
++        self.assertFalse(model.get_is_adapted())
++
++    def test_xmi_attribute_bounds(self) -> None:
++        def xmi(bounds: str) -> str:
++            return ('<?xml version="1.0" encoding="UTF-8"?>'
++                    '<uml:Model xmi:version="20131001" xmlns:xmi="http://www.omg.org/spec/XMI/20131001" '
++                    'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" '
++                    'xmlns:uml="http://www.eclipse.org/uml2/5.0.0/UML" xmi:id="m" name="M">'
++                    '<packagedElement xsi:type="uml:Class" xmi:id="c" name="A">'
++                    '<ownedAttribute xmi:id="a" name="tags"><type xsi:type="uml:PrimitiveType" '
++                    'href="pathmap://UML_LIBRARIES/UMLPrimitiveTypes.library.uml#String"/>'
++                    f'{bounds}</ownedAttribute>'
++                    '</packagedElement></uml:Model>')
++        for bounds, adapted, expected in [
++                ('', False, (1, 1)),
++                ('<lowerValue xsi:type="uml:LiteralInteger" xmi:id="l" value="1"/>'
++                 '<upperValue xsi:type="uml:LiteralUnlimitedNatural" xmi:id="u" value="1"/>', False, (1, 1)),
++                ('<lowerValue xsi:type="uml:LiteralInteger" xmi:id="l"/>'
++                 '<upperValue xsi:type="uml:LiteralUnlimitedNatural" xmi:id="u" value="1"/>', False, (0, 1)),
++                ('<upperValue xsi:type="uml:LiteralUnlimitedNatural" xmi:id="u" value="*"/>', True, (1, 1))]:
++            with self.subTest(bounds=bounds):
++                model, report = self._import(XmiImporter(), 'm.xmi', xmi(bounds))
++                self.assertEqual('Attribute multiplicity' in self._kinds(report), adapted)
++                self.assertEqual(model.get_is_adapted(), adapted)
++                self.assertEqual(self._bounds(model, 'A', 'tags'), expected)
++
++    def test_ecore_attribute_bounds(self) -> None:
++        def ecore(bounds: str) -> str:
++            return ('<?xml version="1.0" encoding="UTF-8"?>'
++                    '<ecore:EPackage xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI" '
++                    'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" '
++                    'xmlns:ecore="http://www.eclipse.org/emf/2002/Ecore" name="m">'
++                    '<eClassifiers xsi:type="ecore:EClass" name="A">'
++                    f'<eStructuralFeatures xsi:type="ecore:EAttribute" name="tags" {bounds} '
++                    'eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>'
++                    '</eClassifiers></ecore:EPackage>')
++        for bounds, adapted, expected in [('', False, (0, 1)), ('lowerBound="1"', False, (1, 1)),
++                                          ('lowerBound="0" upperBound="1"', False, (0, 1)),
++                                          ('upperBound="-1"', True, (1, 1))]:
++            with self.subTest(bounds=bounds):
++                model, report = self._import(EcoreImporter(), 'm.ecore', ecore(bounds))
++                self.assertEqual('Attribute multiplicity' in self._kinds(report), adapted)
++                self.assertEqual(model.get_is_adapted(), adapted)
++                self.assertEqual(self._bounds(model, 'A', 'tags'), expected)
++
++
+ if __name__ == '__main__':
+     unittest.main()

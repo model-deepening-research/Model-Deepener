@@ -1,7 +1,7 @@
 """Rewrites a PlantUML diagram so that it only uses concepts the XModeler format knows."""
 from typing import Dict, List, Optional, Tuple
 
-from src.importers.class_diagram import (ASSOCIATION_CLASS,
+from src.importers.class_diagram import (ASSOCIATION_CLASS, ATTRIBUTE_MULTIPLICITY,
                                             COMPOSITION_WHOLE_END, CONSTRAINT_NOT_EXPORTED,
                                             EXACTLY_ONE, INVALID_MULTIPLICITY, MISSING_MULTIPLICITY, N_ARY_ASSOCIATION,
                                             ClassDiagram, RawRelation, UmlAssociation, UmlAttribute,
@@ -323,6 +323,12 @@ class PlantUmlNormalizer(ClassDiagramNormalizer):
             name = to_identifier(label)
         multiplicity = self._read_multiplicity(multiplicity_text, position)
         if multiplicity is None:
+            multiplicity = EXACTLY_ONE
+        bounds = (multiplicity.get_lower(), multiplicity.get_upper())
+        if bounds not in ((1, 1), (0, 1)):
+            self._add_hint(position, ATTRIBUTE_MULTIPLICITY, owner.get_name(),
+                           f"Attribute '{owner.get_name()}.{lower_first(name)}' has multiplicity "
+                           f"'{multiplicity.get_text()}'; set to 1..1.")
             multiplicity = EXACTLY_ONE
         owner.add_attribute(UmlAttribute(lower_first(name), enum_name, multiplicity))
 

@@ -4,8 +4,8 @@ from typing import Optional
 from urllib.parse import unquote
 import xml.etree.ElementTree as ET
 
-from src.importers.class_diagram import (ClassDiagram, UmlAssociation, UmlAttribute, UmlEnum,
-                                         UmlMultiplicity, EXACTLY_ONE, ZERO_TO_MANY, lower_first)
+from src.importers.class_diagram import (ATTRIBUTE_MULTIPLICITY, ClassDiagram, UmlAssociation, UmlAttribute, UmlEnum,
+                                         UmlMultiplicity, EXACTLY_ONE, ZERO_TO_ONE, ZERO_TO_MANY, lower_first)
 from src.importers.class_diagram_normalizer import ClassDiagramNormalizer
 
 XSI_TYPE = '{http://www.w3.org/2001/XMLSchema-instance}type'
@@ -250,7 +250,36 @@ class XmiReader:
                 if not name:
                     self._diagram.add_adaptation('Unnamed attribute', owner, f"Unnamed attribute in '{owner}' skipped.")
                     continue
-                obj.add_attribute(UmlAttribute(name, self._attribute_type(child, owner, name), EXACTLY_ONE))
+                type_name = self._attribute_type(child, owner, name)
+                obj.add_attribute(UmlAttribute(name, type_name, self._attribute_multiplicity(child, owner, name)))
+
+    def _attribute_multiplicity(self, element: ET.Element, owner: str, name: str) -> UmlMultiplicity:
+        """Return 1..1 or 0..1 for an attribute; any other specified multiplicity is reported and becomes 1..1.
+
+        Without lowerValue and upperValue, UML defines 1..1. A lowerValue or upperValue without a
+        value attribute holds the default value 0 of its literal.
+        """
+        lower = element.get('lower')
+        upper = element.get('upper')
+        for child in element:
+            if local_tag(child) == 'lowerValue':
+                lower = child.get('value', '0')
+            elif local_tag(child) == 'upperValue':
+                upper = child.get('value', '0')
+        if lower is None and upper is None:
+            return EXACTLY_ONE
+        lower = '1' if lower is None else lower.strip()
+        upper = '1' if upper is None else upper.strip()
+        if upper == '-1':
+            upper = '*'
+        if lower == '1' and upper == '1':
+            return EXACTLY_ONE
+        if lower == '0' and upper == '1':
+            return ZERO_TO_ONE
+        text = lower if lower == upper else f'{lower}..{upper}'
+        self._diagram.add_adaptation(ATTRIBUTE_MULTIPLICITY, owner,
+                                     f"Attribute '{owner}.{name}' has multiplicity '{text}'; set to 1..1.")
+        return EXACTLY_ONE
 
     def _bounds(self, end: ET.Element, label: str) -> UmlMultiplicity:
         """Read an association end's bounds; absent bounds mean zero to many."""

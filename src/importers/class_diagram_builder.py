@@ -9,7 +9,7 @@ from src.basemlm.multiplicity import Multiplicity
 from src.basemlm.basemlm_model import BaseMlmModel
 from src.importers.model_names import normalized_name, unique_name, make_inherited_names_unique
 from src.importers.import_report import ImportReport
-from src.importers.class_diagram import ClassDiagram, UNKNOWN_TYPE
+from src.importers.class_diagram import ClassDiagram, UmlMultiplicity, UNKNOWN_TYPE
 
 
 PRIMITIVE_TYPES = {
@@ -124,7 +124,7 @@ class ClassDiagramBuilder:
                 type_path, spec = self._resolve_attribute_type(
                     model, diagram, package, item.get_name(), attribute.get_type_name(), classes, enums)
                 attr = BaseMlmAttribute(name, type_path, 0, spec,
-                                        multiplicity=Multiplicity(1, 1))
+                                        multiplicity=self._attribute_multiplicity(attribute.get_multiplicity()))
                 attr._import_source_name = attribute.get_name()
                 if (attribute.get_type_name().lower() not in PRIMITIVE_TYPES
                         and attribute.get_type_name() not in enums and attribute.get_type_name() not in classes):
@@ -133,6 +133,16 @@ class ClassDiagramBuilder:
                     attr.add_import_note(f"{attribute.get_name()} \u2192 {name}")
                 attr.set_owner(owner)
                 owner.add_attr(attr)
+
+    @staticmethod
+    def _attribute_multiplicity(multiplicity: UmlMultiplicity) -> Multiplicity:
+        """Keep an optional attribute (0..1); every other attribute gets 1..1.
+
+        The readers report each specified multiplicity that is neither 1..1 nor 0..1.
+        """
+        if multiplicity.get_lower() == 0 and multiplicity.get_upper() == 1:
+            return Multiplicity(0, 1)
+        return Multiplicity(1, 1)
 
     @staticmethod
     def _resolve_attribute_type(model: BaseMlmModel, diagram: ClassDiagram, package: str,

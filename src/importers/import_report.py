@@ -140,6 +140,7 @@ class ImportReport:
         "Unresolved reference",
         "Unresolved generalization", "Unresolved association end", "Unresolved association type",
         "Invalid association", "Invalid multiplicity", "Composition whole end", "Constraint not exported",
+        "Attribute multiplicity", "Array multiplicity",
     })
 
     MAX_GROUPS = 10

@@ -6,6 +6,7 @@ from src.importers.import_report import ImportAdaptation
 
 INVALID_MULTIPLICITY = "Invalid multiplicity"
 ATTRIBUTE_WITHOUT_TYPE = "Attribute without type"
+ATTRIBUTE_MULTIPLICITY = "Attribute multiplicity"
 UNKNOWN_TYPE = "Unknown type"
 MISSING_MULTIPLICITY = "Missing multiplicity"
 COMPOSITION_WHOLE_END = "Composition whole end"
@@ -63,6 +64,7 @@ class UmlMultiplicity:
 
 
 EXACTLY_ONE = UmlMultiplicity(1, 1)
+ZERO_TO_ONE = UmlMultiplicity(0, 1)
 ZERO_TO_MANY = UmlMultiplicity(0, MANY)
 
 
