@@ -53,6 +53,7 @@ class TellChecker:
         """Tell TO1: check names of associated classes, performed by iterating through assoc ends,
         parts in following order:
         type-class, instance-class, association"""
+        # NOTE IMPORTANT: order is wrong, operations returns instance-class first
         affected_parts: [ModelPart] = []
         for flat_class in self.model.get_all_flat_classes():
             for assoc_end in flat_class.get_assoc_ends():
