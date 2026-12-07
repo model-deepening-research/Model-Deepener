@@ -53,16 +53,15 @@ class TellChecker:
         """Tell TO1: check names of associated classes, performed by iterating through assoc ends,
         parts in following order:
         type-class, instance-class, association"""
-        # NOTE IMPORTANT: order is wrong, operations returns instance-class first
         affected_parts: [ModelPart] = []
         for flat_class in self.model.get_all_flat_classes():
             for assoc_end in flat_class.get_assoc_ends():
                 assoc: BaseMlmAssociation = assoc_end.get_association()
                 # Option 1: classification noun identified
                 if assoc_end.get_owner().get_name().lower().endswith(self.classification_nouns):
-                    affected_parts.append(ModelPart(assoc.get_target_object(), assoc.get_source_object(), assoc))
-                if assoc_end.get_owner().get_name().lower().endswith(self.instance_nouns):
                     affected_parts.append(ModelPart(assoc.get_source_object(), assoc.get_target_object(), assoc))
+                if assoc_end.get_owner().get_name().lower().endswith(self.instance_nouns):
+                    affected_parts.append(ModelPart(assoc.get_target_object(), assoc.get_source_object(), assoc))
         return affected_parts
 
     def check_assoc_name(self) -> [ModelPart]:
