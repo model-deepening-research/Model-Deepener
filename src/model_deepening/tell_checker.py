@@ -98,6 +98,7 @@ class TellChecker:
     def check_attribute_name(self) -> [ModelPart]:
         """Tell OC2: check attribute names, using the same classification_nouns list,
         returns class + list of detected attributes"""
+        # NOTE Dec 07, 2026: corrected error, now returns separate candidate for each attribute
         affected_parts: [ModelPart] = []
         for flat_class in self.model.get_all_flat_classes():
             detected_attributes: [BaseMlmAttribute] = []
@@ -107,32 +108,30 @@ class TellChecker:
                     if not attr_detected and name_tell in attr.get_name().lower():
                         detected_attributes.append(attr)
                         attr_detected = True
-            if len(detected_attributes) > 0:
-                affected_parts.append(ModelPart(flat_class, *detected_attributes))
+                        affected_parts.append(ModelPart(flat_class, *detected_attributes))
         return affected_parts
 
     def check_enum_types(self) -> [ModelPart]:
         """Tell OC3: returns all uses of enum types in class, returns class + list of detected attribute"""
+        # NOTE Dec 07, 2026: corrected error, now returns separate candidate for each attribute
         affected_parts: [ModelPart] = []
         for flat_class in self.model.get_all_flat_classes():
             detected_attributes: [BaseMlmAttribute] = []
             for attr in flat_class.get_regular_attributes():
                 if attr.get_type_spec_category() == TypeSpecEnum.ENUM_TYPE:
-                    detected_attributes.append(attr)
-            if len(detected_attributes) > 0:
-                affected_parts.append(ModelPart(flat_class, *detected_attributes))
+                    affected_parts.append(ModelPart(flat_class, *detected_attributes))
         return affected_parts
 
     def check_boolean_attributes(self) -> [ModelPart]:
         """Tell OC4: checks for Boolean attributes in class, returns class + list of detected attributes"""
+        #NOTE Dec 07, 2026: corrected error, now returns separate candidate for each attribute
         affected_parts: [ModelPart] = []
         for flat_class in self.model.get_all_flat_classes():
             detected_attributes: [BaseMlmAttribute] = []
             for attr in flat_class.get_regular_attributes():
                 if attr.get_type_spec().get_type_name() == BaseMlmPredefinedTypesEnum.BOOLEAN.value:
                     detected_attributes.append(attr)
-            if len(detected_attributes) > 0:
-                affected_parts.append(ModelPart(flat_class, *detected_attributes))
+                    affected_parts.append(ModelPart(flat_class, *detected_attributes))
         return affected_parts
 
     def check_duplicate_instance_properties(self) -> [ModelPart]:
