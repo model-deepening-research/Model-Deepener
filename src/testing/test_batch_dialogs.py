@@ -479,7 +479,7 @@ class RealProgressWindowTests(unittest.TestCase):
                 observed.append((bool(progress.winfo_viewable()), bool(progress.bar.winfo_viewable()),
                                  dialog.grab_current() is dialog))
             root.after(650, check)
-        def export(models, _directory, _skip, _progress):
+        def export(models, _directory, _skip, _progress, export_format="standard"):
             time.sleep(1.0)
             return [(model.name, None, None) for model in models]
         with patch("src.gui.app.filedialog.askdirectory", return_value="test"), \

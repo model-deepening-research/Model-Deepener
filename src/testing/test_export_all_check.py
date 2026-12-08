@@ -63,7 +63,7 @@ class ExportAllDialogTests(unittest.TestCase):
     def _button(self, dialog, text):
         return next(w for w in self._descendants(dialog) if isinstance(w, ctk.CTkButton) and w.cget("text") == text)
 
-    def _run(self, models, actions, ask_result=None):
+    def _run(self, models, actions, ask_result=None, export_format="standard"):
         """Open Export All, run actions on the dialog and return the mocks of the following steps."""
         root = self.root
         root._overlay = SimpleNamespace(cover=lambda _dialog: None, show=Mock(), hide=Mock())
@@ -74,8 +74,8 @@ class ExportAllDialogTests(unittest.TestCase):
         root._ask_export_check_result = Mock(return_value=ask_result)
         exports = []
 
-        def export(selected, directory, skip_check, _progress):
-            exports.append(([loaded.name for loaded in selected], skip_check))
+        def export(selected, directory, skip_check, _progress, export_format="standard"):
+            exports.append(([loaded.name for loaded in selected], skip_check, export_format))
             return [(loaded.name, directory, None) for loaded in selected]
 
         def start():
@@ -84,7 +84,7 @@ class ExportAllDialogTests(unittest.TestCase):
                 patch("src.gui.app.filedialog.askdirectory", return_value=folder) as ask_folder, \
                 patch("src.gui.app.export_models", side_effect=export):
             root.after(300, start)
-            ModelDeepenerApp._select_models_for_batch(root, False)
+            ModelDeepenerApp._select_models_for_batch(root, False, export_format=export_format)
         return exports, ask_folder
 
     def test_run_constraint_check_is_checked_by_default(self):
@@ -102,11 +102,30 @@ class ExportAllDialogTests(unittest.TestCase):
         """Check all passed chooses folder and exports after the check."""
         models = [stored("A"), stored("B")]
         exports, ask_folder = self._run(models, lambda dialog: self._button(dialog, "Export").invoke())
-        self.assertEqual(exports, [(["A", "B"], True)])
+        self.assertEqual(exports, [(["A", "B"], True, "standard")])
         ask_folder.assert_called_once()
         self.root._ask_export_check_result.assert_not_called()
         for loaded in models:
             loaded.model.validate_basemlm_integrity.assert_called_once()
+
+    def test_simple_format_reaches_selected_models_after_check(self):
+        models = [stored("A"), stored("B")]
+        exports, ask_folder = self._run(models, lambda dialog: self._button(dialog, "Export").invoke(),
+                                        export_format="simple")
+        self.assertEqual(exports, [(["A", "B"], True, "simple")])
+        ask_folder.assert_called_once()
+        for loaded in models:
+            loaded.model.validate_basemlm_integrity.assert_called_once()
+
+    def test_format_dialog_offers_both_choices_and_cancel(self):
+        self.root._overlay = SimpleNamespace(cover=lambda _dialog: None)
+        for label, expected in (("Export as Standard", "standard"), ("Export as Simple", "simple"), ("Cancel", None)):
+            def choose():
+                dialog = next(w for w in self.root.winfo_children()
+                              if isinstance(w, ctk.CTkToplevel) and w.title() == "Export Format" and w.winfo_exists())
+                self._button(dialog, label).invoke()
+            self.root.after(200, choose)
+            self.assertEqual(ModelDeepenerApp._ask_fmmlx_export_format(self.root), expected)
 
     def test_failures_show_result_and_export_only_valid_models(self):
         """Check failures show result and export only valid models."""
@@ -116,7 +135,7 @@ class ExportAllDialogTests(unittest.TestCase):
         self.assertEqual(passed, 2)
         self.assertEqual([name for name, _reason in failures], ["Bad"])
         self.assertIn("C3", failures[0][1])
-        self.assertEqual(exports, [(["A", "C"], True)])
+        self.assertEqual(exports, [(["A", "C"], True, "standard")])
         self.assertIn("Not exported (constraint check): 1", self.root._show_information.call_args.args[1])
 
     def test_cancelled_result_exports_nothing_and_asks_no_folder(self):
@@ -138,7 +157,7 @@ class ExportAllDialogTests(unittest.TestCase):
             next(w for w in self._descendants(dialog) if isinstance(w, ctk.CTkCheckBox)).deselect()
             self._button(dialog, "Export").invoke()
         exports, _ask_folder = self._run(models, actions)
-        self.assertEqual(exports, [(["A", "Bad"], True)])
+        self.assertEqual(exports, [(["A", "Bad"], True, "standard")])
         for loaded in models:
             loaded.model.validate_basemlm_integrity.assert_not_called()
 

@@ -29,6 +29,7 @@ from src.basemlm.basemlm_link import BaseMlmLink
 from src.basemlm.basemlm_model import BaseMlmModel
 from src.basemlm.basemlm_object import BaseMlmObject
 from src.basemlm.basemlm_slot import BaseMlmSlot
+from src.exporters.simple_fmmlx import export_simple_fmmlx
 from src.gui.bulk_export import check_models, export_models, models_newest_first
 from src.gui.batch_reports import (batch_problem_summary, batch_report_rows, write_batch_problem_list,
                                    visible_import_report, visible_import_notes)
@@ -2417,7 +2418,7 @@ class ModelDeepenerApp(ctk.CTk):
 
         ctk.CTkButton(
             actions,
-            text="Export Model",
+            text="Export as Standard",
             width=170,
             height=42,
             corner_radius=8,
@@ -2431,6 +2432,14 @@ class ModelDeepenerApp(ctk.CTk):
             column=3,
             sticky="e",
         )
+
+        ctk.CTkButton(
+            actions, text="Export as Simple", width=170, height=42,
+            corner_radius=8, fg_color=self.colors["primary"],
+            hover_color=self.colors["primary_hover"], text_color="#FFFFFF",
+            font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
+            command=self._export_current_simple_model,
+        ).grid(row=0, column=4, sticky="e", padx=(10, 0))
 
         self._add_export_without_check_button(actions)
         self._populate_model_tree(model, query=self.model_search_var.get())
@@ -3037,7 +3046,7 @@ class ModelDeepenerApp(ctk.CTk):
             border_width=1, border_color="#D18132", text_color="#9A4C00",
             font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
             command=self._export_without_check,
-        ).grid(row=0, column=4, sticky="e", padx=(10, 0))
+        ).grid(row=0, column=5, sticky="e", padx=(10, 0))
 
     def _export_without_check(self) -> None:
         """Export XML after confirming that constraints are not checked."""
@@ -3049,7 +3058,11 @@ class ModelDeepenerApp(ctk.CTk):
             "The model is exported without constraint check and may not be valid.",
             icon="warning", parent=self,
         ):
-            self._export_current_xml_model()
+            export_format = self._ask_fmmlx_export_format()
+            if export_format == "standard":
+                self._export_current_xml_model()
+            elif export_format == "simple":
+                self._export_simple_xml_model()
 
     def _check_current_constraints(self) -> None:
         """Check the current model and show whether BaseMLM constraints are valid."""
@@ -3103,6 +3116,45 @@ class ModelDeepenerApp(ctk.CTk):
                                                     "but export is blocked until the constraint check succeeds.\n\n"
                                + str(error))
         self._run_model_task(1, "Checking constraints...", lambda _progress: model.validate_basemlm_integrity(), checked, failed)
+
+    def _export_current_simple_model(self):
+        """Check and export the current in-memory model as Simple FMMLx."""
+        model = self.current_model
+        if model is None:
+            self._show_information("Export Model", "Create or open a model before exporting.")
+            return
+
+        def checked(violations):
+            if violations:
+                details = "\n".join(f"- {violation}" for violation in violations)
+                self._show_warning("Export Model", "The model cannot be exported because it is not valid.\n\n" + details)
+                return
+            self._export_simple_xml_model()
+
+        def failed(error):
+            self._show_warning("Check Constraints", "The model could not be checked. It remains saved, "
+                               "but export is blocked until the constraint check succeeds.\n\n" + str(error))
+
+        self._run_model_task(1, "Checking constraints...",
+                             lambda _progress: model.validate_basemlm_integrity(), checked, failed)
+
+    def _export_simple_xml_model(self):
+        """Export Simple FMMLx, after any requested constraint check."""
+        model = self.current_model
+        options = self._ask_instances_per_class()
+        if options is None:
+            return
+        instances_per_class, diagram_mode = options
+        stem = os.path.splitext(os.path.basename(self.current_file_path or "model"))[0] or "model"
+        target = self._ask_save_file(title="Export Model", initial_file=f"{stem}_simple.xml",
+                                     default_extension=".xml",
+                                     file_types=[("Simple FMMLx files", "*.xml"), ("All files", "*.*")])
+        if not target:
+            return
+        self._run_model_task(1, "Exporting model...",
+                             lambda _progress: export_simple_fmmlx(model, target, instances_per_class, diagram_mode),
+                             lambda _result: self._show_information("Export Model", f"Model exported to:\n{target}"),
+                             lambda error: self._show_error("Export Model", f"Could not export Simple FMMLx: {error}"))
 
     def _export_current_xml_model(self):
         """
@@ -3354,7 +3406,7 @@ class ModelDeepenerApp(ctk.CTk):
         format_var = tk.StringVar(value="CSV")
         format_row = ctk.CTkFrame(dialog, fg_color="transparent")
         format_row.grid(row=3, column=0, sticky="ew", padx=28)
-        format_row.grid_columnconfigure((0, 1), weight=1)
+        format_row.grid_columnconfigure((0, 1, 2), weight=1)
         format_buttons = {}
 
         def select_format(value):
@@ -3369,10 +3421,10 @@ class ModelDeepenerApp(ctk.CTk):
                     border_color=self.colors["primary"] if selected else self.colors["border"],
                 )
 
-        for column, value in enumerate(("CSV", "XML")):
+        for column, value in enumerate(("CSV", "XML", "SIMPLE")):
             button = ctk.CTkButton(
                 format_row,
-                text="FMMLx" if value == "XML" else value,
+                text={"CSV": "CSV", "XML": "FMMLx", "SIMPLE": "Simple FMMLx"}[value],
                 height=42,
                 corner_radius=8,
                 border_width=1,
@@ -3511,13 +3563,14 @@ class ModelDeepenerApp(ctk.CTk):
         if export_options is None:
             return
         export_format, instances_per_class, diagram_mode = export_options
-        extension = export_format.lower()
+        extension = "xml" if export_format == "SIMPLE" else export_format.lower()
         source_name = os.path.splitext(os.path.basename(self.current_file_path))[0] + f".{extension}"
+        format_label = "Simple FMMLx" if export_format == "SIMPLE" else self._display_file_type(export_format)
         target_path = self._ask_save_file(
             title="Export Model",
             initial_file=source_name,
             default_extension=f".{extension}",
-            file_types=[(f"{self._display_file_type(export_format)} files", f"*.{extension}"), ("All files", "*.*")],
+            file_types=[(f"{format_label} files", f"*.{extension}"), ("All files", "*.*")],
         )
         if not target_path:
             return
@@ -3527,12 +3580,14 @@ class ModelDeepenerApp(ctk.CTk):
             if export_format == "XML":
                 model.export_xml(target_path, project_name=model.path_name,
                                  max_instances_per_class=instances_per_class, diagram_mode=diagram_mode)
+            elif export_format == "SIMPLE":
+                export_simple_fmmlx(model, target_path, instances_per_class, diagram_mode)
             else:
                 self._write_selected_csv_columns(source_path, target_path, selected_columns,
                                                  max_instances=instances_per_class)
         self._run_model_task(1, "Exporting model...", export,
                              lambda _result: self._show_information("Export Model", f"Model exported to:\n{target_path}"),
-                             lambda error: self._show_error("Export Model", f"Could not export {self._display_file_type(export_format)}: {error}"))
+                             lambda error: self._show_error("Export Model", f"Could not export {format_label}: {error}"))
 
     def _write_selected_csv_columns(self, source_path: str, target_path: str,
                                     selected_columns: List[str], max_instances: Optional[int] = None):
@@ -3563,14 +3618,40 @@ class ModelDeepenerApp(ctk.CTk):
                 ])
         os.utime(target_path, None)
 
+    def _ask_fmmlx_export_format(self):
+        """Choose the FMMLx representation before continuing an export."""
+        dialog = _styled_dialog(self, "Export Format")
+        _dialog_heading(dialog, "Choose Export Format", self.colors)
+        result = {"format": None}
+        row = ctk.CTkFrame(dialog, fg_color="transparent")
+        row.pack(fill="x", padx=18, pady=(8, 18))
+
+        def choose(value):
+            result["format"] = value
+            dialog.destroy()
+
+        _dialog_primary_button(row, "Export as Standard", lambda: choose("standard"), self.colors).pack(side="left", padx=(0, 8))
+        _dialog_primary_button(row, "Export as Simple", lambda: choose("simple"), self.colors).pack(side="left", padx=(0, 8))
+        _dialog_plain_button(row, "Cancel", dialog.destroy, self.colors).pack(side="right")
+        dialog.bind("<Escape>", lambda _event: dialog.destroy())
+        self._overlay.cover(dialog)
+        dialog.grab_set()
+        self.wait_window(dialog)
+        return result["format"]
+
     def _export_all_models(self) -> None:
         """Select models and export them to a single chosen directory."""
-        self._select_models_for_batch(inspect=False)
+        if not self.loaded_models:
+            self._show_information("Export All", "There are no models to select.")
+            return
+        export_format = self._ask_fmmlx_export_format()
+        if export_format:
+            self._select_models_for_batch(inspect=False, export_format=export_format)
 
     def _inspect_all_models(self) -> None:
         self._select_models_for_batch(inspect=True)
 
-    def _select_models_for_batch(self, inspect: bool) -> None:
+    def _select_models_for_batch(self, inspect: bool, export_format: str = "standard") -> None:
         title = "Inspect All" if inspect else "Export All"
         if not self.loaded_models:
             self._show_information(title, "There are no models to select.")
@@ -3640,7 +3721,7 @@ class ModelDeepenerApp(ctk.CTk):
                 self._show_information("Export All", text)
 
             self._run_model_task(len(models), "Exporting models...",
-                                 lambda progress: export_models(models, directory, True, progress),
+                                 lambda progress: export_models(models, directory, True, progress, export_format=export_format),
                                  exported, lambda error: self._show_error("Export All", str(error)), dialog=dialog)
 
         _dialog_primary_button(row, "Inspect" if inspect else "Export", start, self.colors).pack(side="right")

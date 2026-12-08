@@ -11,10 +11,20 @@ class UncheckedExportTests(unittest.TestCase):
 
     def test_confirmation_exports_without_validation(self) -> None:
         model = Mock()
-        ui = SimpleNamespace(current_model=model, _export_current_xml_model=Mock())
+        ui = SimpleNamespace(current_model=model, _export_current_xml_model=Mock(),
+                             _ask_fmmlx_export_format=Mock(return_value="standard"))
         with patch("src.gui.app.messagebox.askokcancel", return_value=True):
             ModelDeepenerApp._export_without_check(ui)
         ui._export_current_xml_model.assert_called_once_with()
+        model.validate_basemlm_integrity.assert_not_called()
+
+    def test_simple_export_skips_validation(self) -> None:
+        model = Mock()
+        ui = SimpleNamespace(current_model=model, _export_simple_xml_model=Mock(),
+                             _ask_fmmlx_export_format=Mock(return_value="simple"))
+        with patch("src.gui.app.messagebox.askokcancel", return_value=True):
+            ModelDeepenerApp._export_without_check(ui)
+        ui._export_simple_xml_model.assert_called_once_with()
         model.validate_basemlm_integrity.assert_not_called()
 
     def test_cancel_does_not_export(self) -> None:

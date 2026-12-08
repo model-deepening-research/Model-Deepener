@@ -4,6 +4,8 @@ import re
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING
 
+from src.exporters.simple_fmmlx import export_simple_fmmlx
+
 if TYPE_CHECKING:
     from src.gui.app import LoadedModel
 
@@ -42,8 +44,10 @@ def check_models(models: Sequence["LoadedModel"], progress: Progress | None = No
 
 
 def export_models(models: Sequence["LoadedModel"], directory: str, skip_check: bool = False,
-                  progress: Progress | None = None) -> list[tuple[str, str | None, str | None]]:
+                  progress: Progress | None = None, export_format: str = "standard") -> list[tuple[str, str | None, str | None]]:
     """Export each model and return its name, destination and error, if any."""
+    if export_format not in {"standard", "simple"}:
+        raise ValueError(f"Unknown FMMLx export format: {export_format}")
     results = []
     used = {name.casefold() for name in os.listdir(directory)}
     for index, loaded in enumerate(models, 1):
@@ -63,7 +67,10 @@ def export_models(models: Sequence["LoadedModel"], directory: str, skip_check: b
                 number += 1
             used.add(filename.casefold())
             target = os.path.join(directory, filename)
-            loaded.model.export_xml(target, project_name=loaded.model.path_name)
+            if export_format == "simple":
+                export_simple_fmmlx(loaded.model, target)
+            else:
+                loaded.model.export_xml(target, project_name=loaded.model.path_name)
             results.append((loaded.name, target, None))
         except Exception as error:
             results.append((loaded.name, target, str(error) or type(error).__name__))

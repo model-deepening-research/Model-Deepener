@@ -20,9 +20,15 @@ class ModelDeepening:
     def get_fmmlx_model(self) -> BaseMlmModel:
         return self.fmmlx_model
 
-    def export_fmmlx_model_as_xml(self):
+    def export_fmmlx_model_as_xml(self, export_format="standard", filepath="export_test.xml"):
         assert self.fmmlx_model is not None, "No output model is specified"
-        self.fmmlx_model.export_xml()
+        if export_format == "standard":
+            self.fmmlx_model.export_xml(filepath)
+        elif export_format == "simple":
+            from src.exporters.simple_fmmlx import export_simple_fmmlx
+            export_simple_fmmlx(self.fmmlx_model, filepath)
+        else:
+            raise ValueError(f"Unknown FMMLx export format: {export_format}")
 
     def get_flat_classes(self) -> [BaseMlmObject]:
         return self.fmmlx_model.get_all_flat_classes()

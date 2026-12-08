@@ -47,6 +47,20 @@ class BulkExportTests(unittest.TestCase):
             self.assertEqual([Path(path).name for _, path, _ in results], ['Sample (2).xml', 'sample (3).xml'])
             self.assertTrue(all(Path(path).is_file() for _, path, _ in results))
 
+    def test_simple_export_uses_same_naming_and_exports_each_model(self):
+        from xml.dom import minidom
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder, 'source.csv')
+            source.write_text('name,age\nAlice,22\n', encoding='utf-8')
+            model, _ = CsvImporter().import_file(str(source))
+            Path(folder, 'Sample.xml').write_text('keep', encoding='utf-8')
+            models = [SimpleNamespace(name='Sample', model=model), SimpleNamespace(name='sample', model=model)]
+            results = export_models(models, folder, skip_check=True, export_format='simple')
+            self.assertTrue(all(error is None for _, _, error in results), results)
+            self.assertEqual([Path(path).name for _, path, _ in results], ['Sample (2).xml', 'sample (3).xml'])
+            self.assertTrue(all(minidom.parse(path).documentElement.tagName == 'MultiLevelModel'
+                                for _, path, _ in results))
+
     def test_export_exception_does_not_stop_other_models(self):
         """Check export exception does not stop other models."""
         first = Mock(path_name='Root::A')
